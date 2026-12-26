@@ -21,10 +21,11 @@ export const createUrl = async (req, res, next) => {
             success: true,
             message: "URL created successfully",
             data: {
-                originalUrl: url.original_url,
-                shortCode: url.short_code,
-                shortUrl: `${baseUrl}/${url.short_code}`,
-                createdAt: url.created_at,
+             originalUrl: url.original_url,
+             shortCode: url.short_code,
+             shortUrl: `${baseUrl}/${url.short_code}`,
+             managementToken: url.managementToken,
+             createdAt: url.created_at,
             },
         });
     } catch (error) {
