@@ -12,10 +12,25 @@ const api = axios.create({
 });
 
 // Create a shortened URL
-export const createShortUrl = async (originalUrl) => {
+export const createShortUrl = async ({
+    originalUrl,
+    customAlias = null,
+    expiresAt = null,
+}) => {
     const response = await api.post("/urls", {
         originalUrl,
+        customAlias: customAlias || null,
+        expiresAt,
     });
+
+    return response.data.data;
+};
+
+// Check custom alias availability
+export const checkAliasAvailability = async (alias) => {
+    const response = await api.get(
+        `/urls/check/${encodeURIComponent(alias)}`
+    );
 
     return response.data.data;
 };

@@ -72,7 +72,17 @@ function RecentLinks({
 
                                 <span className="recent-date">
                                     <Clock size={13} />
+                                    Created:{" "}
                                     {new Date(link.createdAt).toLocaleString()}
+                                </span>
+
+                                <span className="recent-date">
+                                    <Clock size={13} />
+                                    {link.expiresAt
+                                        ? `Expires: ${new Date(
+                                              link.expiresAt
+                                          ).toLocaleString()}`
+                                        : "Never expires"}
                                 </span>
                             </div>
 

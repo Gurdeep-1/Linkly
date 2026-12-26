@@ -1,3 +1,4 @@
+
 import pool from "../db/pool.js";
 import { generateShortCode } from "../utils/generateShortCode.js";
 
@@ -6,27 +7,73 @@ import {
     hashManagementToken,
 } from "../utils/generateManagementToken.js";
 
-export const createShortUrl = async (originalUrl) => {
+const RESERVED_ALIASES = [
+    "api",
+    "login",
+    "signup",
+    "admin",
+];
+
+export const isReservedAlias = (alias) => {
+    return RESERVED_ALIASES.includes(alias.toLowerCase());
+};
+
+export const checkAliasAvailability = async (alias) => {
+    if (isReservedAlias(alias)) {
+        return false;
+    }
+
+    const query = `
+        SELECT 1
+        FROM urls
+        WHERE short_code = $1
+        LIMIT 1;
+    `;
+
+    const result = await pool.query(query, [alias]);
+
+    return result.rowCount === 0;
+};
+
+export const createShortUrl = async ({
+    originalUrl,
+    customAlias = null,
+    expiresAt = null,
+}) => {
     const maxRetries = 5;
 
-    // Generate management token
     const managementToken = generateManagementToken();
-
-    // Store only its hash
     const managementTokenHash =
         hashManagementToken(managementToken);
 
+    // Check custom alias before attempting insertion
+    if (customAlias) {
+        const available = await checkAliasAvailability(customAlias);
+
+        if (!available) {
+            const error = new Error("This custom alias is already taken");
+            error.code = "ALIAS_TAKEN";
+            throw error;
+        }
+    }
+
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        const shortCode = generateShortCode();
+        const shortCode = customAlias || generateShortCode();
 
         const query = `
             INSERT INTO urls (
                 original_url,
                 short_code,
-                management_token_hash
+                management_token_hash,
+                expires_at
             )
-            VALUES ($1, $2, $3)
-            RETURNING id, original_url, short_code, created_at;
+            VALUES ($1, $2, $3, $4)
+            RETURNING
+                id,
+                original_url,
+                short_code,
+                created_at,
+                expires_at;
         `;
 
         try {
@@ -34,6 +81,7 @@ export const createShortUrl = async (originalUrl) => {
                 originalUrl,
                 shortCode,
                 managementTokenHash,
+                expiresAt,
             ]);
 
             return {
@@ -42,6 +90,16 @@ export const createShortUrl = async (originalUrl) => {
             };
 
         } catch (error) {
+            // A custom alias collision should not generate a random code.
+            if (error.code === "23505" && customAlias) {
+                const conflict = new Error(
+                    "This custom alias is already taken"
+                );
+                conflict.code = "ALIAS_TAKEN";
+                throw conflict;
+            }
+
+            // Retry only when a randomly generated code collides.
             if (error.code === "23505" && attempt < maxRetries) {
                 continue;
             }

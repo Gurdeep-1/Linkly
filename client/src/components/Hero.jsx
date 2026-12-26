@@ -2,7 +2,7 @@
 import { ShieldCheck, Zap, Globe } from "lucide-react";
 import URLInput from "./URLInput";
 
-function Hero({ value, onChange, onSubmit, loading }) {
+function Hero(props) {
     return (
         <section className="hero-section">
             <div className="hero-badge">
@@ -21,12 +21,7 @@ function Hero({ value, onChange, onSubmit, loading }) {
                 No account required.
             </p>
 
-            <URLInput
-                value={value}
-                onChange={onChange}
-                onSubmit={onSubmit}
-                loading={loading}
-            />
+            <URLInput {...props} />
 
             <div className="hero-features">
                 <span>

@@ -37,6 +37,7 @@ export const saveGuestLink = (link) => {
             originalUrl: link.originalUrl,
             managementToken: link.managementToken,
             createdAt: link.createdAt,
+            expiresAt: link.expiresAt ?? null,
         });
 
         // Keep only the latest 20 links

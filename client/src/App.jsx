@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import Navbar from "./components/Navbar";
 import Hero from "./components/Hero";
@@ -9,6 +9,7 @@ import RecentLinks from "./components/RecentLinks";
 import {
     createShortUrl,
     deleteShortUrl,
+    checkAliasAvailability,
 } from "./services/urlService";
 
 import {
@@ -23,6 +24,12 @@ import "./App.css";
 
 function App() {
     const [originalUrl, setOriginalUrl] = useState("");
+    const [customAlias, setCustomAlias] = useState("");
+    const [expirationOption, setExpirationOption] = useState("never");
+    const [customExpiration, setCustomExpiration] = useState("");
+
+    const [aliasStatus, setAliasStatus] = useState("idle");
+
     const [links, setLinks] = useState(() => getGuestLinks());
     const [result, setResult] = useState(null);
 
@@ -32,64 +39,149 @@ function App() {
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
 
-    // Create a shortened URL
-    const handleShorten = async (e) => {
-    e.preventDefault();
+    // Check custom alias availability with a short delay
+    useEffect(() => {
+        const alias = customAlias.trim();
 
-    const trimmedUrl = originalUrl.trim();
-
-    if (!trimmedUrl) {
-        setError("Please enter a URL.");
-        setMessage("");
-        return;
-    }
-
-    let parsedUrl;
-
-    try {
-        parsedUrl = new URL(trimmedUrl);
-    } catch {
-        setError("Please enter a valid URL, including https:// or http://.");
-        setMessage("");
-        return;
-    }
-
-    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
-        setError("Only HTTP and HTTPS URLs are allowed.");
-        setMessage("");
-        return;
-    }
-
-    setLoading(true);
-    setMessage("");
-    setError("");
-    setResult(null);
-
-    try {
-        const data = await createShortUrl(trimmedUrl);
-        setResult(data);
-
-        const saved = saveGuestLink(data);
-
-        if (saved) {
-            setLinks(getGuestLinks());
-            setMessage("Your short URL is ready!");
-        } else {
-            setError("URL created, but browser history could not be saved.");
+        if (!alias) {
+            setAliasStatus("idle");
+            return;
         }
 
-        setOriginalUrl("");
-    } catch (err) {
-        setError(
-            err.response?.data?.message ||
-            err.message ||
-            "Unable to create your short URL."
-        );
-    } finally {
-        setLoading(false);
-    }
-};
+        if (
+            alias.length < 3 ||
+            alias.length > 32 ||
+            !/^[a-zA-Z0-9_-]+$/.test(alias)
+        ) {
+            setAliasStatus("invalid");
+            return;
+        }
 
+        setAliasStatus("checking");
+
+        const timer = setTimeout(async () => {
+            try {
+                const data = await checkAliasAvailability(alias);
+                setAliasStatus(
+                    data.available ? "available" : "taken"
+                );
+            } catch {
+                setAliasStatus("error");
+            }
+        }, 400);
+
+        return () => clearTimeout(timer);
+    }, [customAlias]);
+
+    // Create a shortened URL
+    const handleShorten = async (e) => {
+        e.preventDefault();
+
+        const trimmedUrl = originalUrl.trim();
+        const alias = customAlias.trim();
+
+        if (!trimmedUrl) {
+            setError("Please enter a URL.");
+            setMessage("");
+            return;
+        }
+
+        let parsedUrl;
+
+        try {
+            parsedUrl = new URL(trimmedUrl);
+        } catch {
+            setError(
+                "Please enter a valid URL, including https:// or http://."
+            );
+            setMessage("");
+            return;
+        }
+
+        if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+            setError("Only HTTP and HTTPS URLs are allowed.");
+            setMessage("");
+            return;
+        }
+
+        if (alias && aliasStatus !== "available") {
+            setError(
+                aliasStatus === "taken"
+                    ? "This custom alias is already taken."
+                    : "Please enter a valid and available custom alias."
+            );
+            return;
+        }
+
+        let expiresAt = null;
+
+        if (expirationOption === "custom") {
+            if (!customExpiration) {
+                setError("Please select a custom expiration date and time.");
+                return;
+            }
+
+            const expirationDate = new Date(customExpiration);
+
+            if (Number.isNaN(expirationDate.getTime()) ||
+                expirationDate.getTime() <= Date.now()) {
+                setError("Expiration date must be in the future.");
+                return;
+            }
+
+            expiresAt = expirationDate.toISOString();
+        } else if (expirationOption !== "never") {
+            const durations = {
+                "1hour": 60 * 60 * 1000,
+                "1day": 24 * 60 * 60 * 1000,
+                "7days": 7 * 24 * 60 * 60 * 1000,
+                "30days": 30 * 24 * 60 * 60 * 1000,
+            };
+
+            expiresAt = new Date(
+                Date.now() + durations[expirationOption]
+            ).toISOString();
+        }
+
+        setLoading(true);
+        setMessage("");
+        setError("");
+        setResult(null);
+
+        try {
+            const data = await createShortUrl({
+                originalUrl: trimmedUrl,
+                customAlias: alias || null,
+                expiresAt,
+            });
+
+            setResult(data);
+
+            const saved = saveGuestLink(data);
+
+            if (saved) {
+                setLinks(getGuestLinks());
+                setMessage("Your short URL is ready!");
+            } else {
+                setError(
+                    "URL created, but browser history could not be saved."
+                );
+            }
+
+            setOriginalUrl("");
+            setCustomAlias("");
+            setExpirationOption("never");
+            setCustomExpiration("");
+        } catch (err) {
+            setError(
+                err.response?.data?.message ||
+                err.message ||
+                "Unable to create your short URL."
+            );
+        } finally {
+            setLoading(false);
+        }
+    };
 
     // Copy a shortened URL
     const handleCopy = async (shortUrl) => {
@@ -146,6 +238,13 @@ function App() {
                     onChange={setOriginalUrl}
                     onSubmit={handleShorten}
                     loading={loading}
+                    customAlias={customAlias}
+                    onCustomAliasChange={setCustomAlias}
+                    expirationOption={expirationOption}
+                    onExpirationOptionChange={setExpirationOption}
+                    customExpiration={customExpiration}
+                    onCustomExpirationChange={setCustomExpiration}
+                    aliasStatus={aliasStatus}
                 />
 
                 <div className="feedback-container" aria-live="polite">
@@ -174,9 +273,7 @@ function App() {
             </main>
 
             <footer className="app-footer">
-                <p>
-                    Made for sharing. No account required.
-                </p>
+                <p>Made for sharing. No account required.</p>
                 <p>© {new Date().getFullYear()} Linkly</p>
             </footer>
         </div>

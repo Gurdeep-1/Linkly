@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { Copy, Check, QrCode, ExternalLink } from "lucide-react";
+import { Copy, Check, QrCode, ExternalLink, Clock } from "lucide-react";
 import QRCodeModal from "./QRCodeModal";
 
 function ResultCard({ result, onCopy }) {
@@ -27,7 +27,9 @@ function ResultCard({ result, onCopy }) {
             <section className="result-card">
                 <div className="result-heading">
                     <div>
-                        <span className="result-label">Your short link is ready</span>
+                        <span className="result-label">
+                            Your short link is ready
+                        </span>
                         <h2>Successfully shortened!</h2>
                     </div>
                     <Check size={24} />
@@ -47,11 +49,15 @@ function ResultCard({ result, onCopy }) {
                     Original: {result.originalUrl}
                 </p>
 
+                <p className="result-expiration">
+                    <Clock size={15} />
+                    {result.expiresAt
+                        ? `Expires: ${new Date(result.expiresAt).toLocaleString()}`
+                        : "Never expires"}
+                </p>
+
                 <div className="result-actions">
-                    <button
-                        type="button"
-                        onClick={handleCopy}
-                    >
+                    <button type="button" onClick={handleCopy}>
                         {copied ? <Check size={17} /> : <Copy size={17} />}
                         {copied ? "Copied!" : "Copy link"}
                     </button>
