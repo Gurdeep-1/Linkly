@@ -1,122 +1,204 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+
+import { useState } from "react";
+
+import {
+    createShortUrl,
+    deleteShortUrl,
+} from "./services/urlService";
+
+import {
+    getGuestLinks,
+    saveGuestLink,
+    removeGuestLink,
+} from "./utils/guestStorage";
+
+import { copyToClipboard } from "./utils/clipboard";
+
+import "./App.css";
 
 function App() {
-  const [count, setCount] = useState(0)
+    const [originalUrl, setOriginalUrl] = useState("");
+    const [links, setLinks] = useState(() => getGuestLinks());
+    const [loading, setLoading] = useState(false);
+    const [deletingCode, setDeletingCode] = useState(null);
+    const [message, setMessage] = useState("");
+    const [error, setError] = useState("");
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    // Create a shortened URL
+    const handleShorten = async (e) => {
+        e.preventDefault();
 
-      <div className="ticks"></div>
+        setLoading(true);
+        setMessage("");
+        setError("");
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+        try {
+            const result = await createShortUrl(originalUrl);
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+            const saved = saveGuestLink(result);
+
+            if (!saved) {
+                setError(
+                    "URL created, but browser history could not be saved."
+                );
+            } else {
+                setLinks(getGuestLinks());
+                setMessage("Your shortened URL was created successfully!");
+            }
+
+            setOriginalUrl("");
+        } catch (err) {
+            setError(
+                err.response?.data?.message ||
+                err.message ||
+                "Unable to create shortened URL."
+            );
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // Copy shortened URL
+    const handleCopy = async (shortUrl) => {
+        try {
+            await copyToClipboard(shortUrl);
+            setMessage("Short URL copied to clipboard!");
+            setError("");
+        } catch (err) {
+            setError(err.message || "Unable to copy URL.");
+        }
+    };
+
+    // Delete a URL using its management token
+    const handleDelete = async (link) => {
+        const confirmed = window.confirm(
+            "Are you sure you want to permanently delete this short URL?"
+        );
+
+        if (!confirmed) return;
+
+        setDeletingCode(link.shortCode);
+        setMessage("");
+        setError("");
+
+        try {
+            await deleteShortUrl(
+                link.shortCode,
+                link.managementToken
+            );
+
+            removeGuestLink(link.shortCode);
+            setLinks(getGuestLinks());
+
+            setMessage("Short URL deleted successfully.");
+        } catch (err) {
+            setError(
+                err.response?.data?.message ||
+                err.message ||
+                "Unable to delete this URL."
+            );
+        } finally {
+            setDeletingCode(null);
+        }
+    };
+
+    return (
+        <main className="linkly-container">
+            <header className="linkly-header">
+                <h1>Linkly</h1>
+                <p>Shorten links. Share anywhere.</p>
+            </header>
+
+            <section className="shortener-card">
+                <h2>Create a short URL</h2>
+
+                <form onSubmit={handleShorten}>
+                    <input
+                        type="url"
+                        placeholder="Paste your long URL here..."
+                        value={originalUrl}
+                        onChange={(e) =>
+                            setOriginalUrl(e.target.value)
+                        }
+                        required
+                    />
+
+                    <button type="submit" disabled={loading}>
+                        {loading ? "Creating..." : "Shorten URL"}
+                    </button>
+                </form>
+
+                {message && (
+                    <p className="success-message">{message}</p>
+                )}
+
+                {error && (
+                    <p className="error-message">{error}</p>
+                )}
+            </section>
+
+            <section className="history-section">
+                <h2>Your recent links</h2>
+
+                {links.length === 0 ? (
+                    <p className="empty-message">
+                        No links yet. Create your first short URL!
+                    </p>
+                ) : (
+                    <div className="link-list">
+                        {links.map((link) => (
+                            <article
+                                className="link-card"
+                                key={link.shortCode}
+                            >
+                                <div className="link-details">
+                                    <a
+                                        href={link.shortUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                    >
+                                        {link.shortUrl}
+                                    </a>
+
+                                    <p>{link.originalUrl}</p>
+                                </div>
+
+                                <div className="link-actions">
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            handleCopy(link.shortUrl)
+                                        }
+                                    >
+                                        Copy
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        className="delete-button"
+                                        disabled={
+                                            deletingCode === link.shortCode
+                                        }
+                                        onClick={() =>
+                                            handleDelete(link)
+                                        }
+                                    >
+                                        {deletingCode === link.shortCode
+                                            ? "Deleting..."
+                                            : "Delete"}
+                                    </button>
+                                </div>
+                            </article>
+                        ))}
+                    </div>
+                )}
+            </section>
+
+            <footer className="linkly-footer">
+                <p>No account required. Shorten and share freely.</p>
+            </footer>
+        </main>
+    );
 }
 
-export default App
+export default App;
