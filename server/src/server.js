@@ -1,4 +1,5 @@
 import healthRoutes from "./routes/health.routes.js";
+import urlRoutes from "./routes/url.routes.js";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -37,6 +38,7 @@ app.use(express.json({ limit: "10kb" }));
 
 // Routes
 app.use("/api", healthRoutes);
+app.use("/api/urls", urlRoutes);
 
 // ------------------------------------
 // 404 - Route Not Found
