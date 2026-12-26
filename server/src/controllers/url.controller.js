@@ -1,10 +1,9 @@
 import { createUrlSchema } from "../validators/url.validator.js";
+import { createShortUrl } from "../services/url.service.js";
 
-export const createUrl = (req, res) => {
-    // Validate incoming request data
+export const createUrl = async (req, res, next) => {
     const result = createUrlSchema.safeParse(req.body);
 
-    // If validation fails
     if (!result.success) {
         return res.status(400).json({
             success: false,
@@ -12,10 +11,23 @@ export const createUrl = (req, res) => {
         });
     }
 
-    // Temporary response until URL creation is implemented
-    return res.status(200).json({
-        success: true,
-        message: "URL validation successful",
-        data: result.data,
-    });
+    try {
+        const url = await createShortUrl(result.data.originalUrl);
+
+        const baseUrl =
+            process.env.BASE_URL || "http://localhost:5001";
+
+        return res.status(201).json({
+            success: true,
+            message: "URL created successfully",
+            data: {
+                originalUrl: url.original_url,
+                shortCode: url.short_code,
+                shortUrl: `${baseUrl}/${url.short_code}`,
+                createdAt: url.created_at,
+            },
+        });
+    } catch (error) {
+        next(error);
+    }
 };
