@@ -1,4 +1,4 @@
-
+import healthRoutes from "./routes/health.routes.js";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -35,12 +35,8 @@ app.use(express.json({ limit: "10kb" }));
 // Health Check Route
 // ------------------------------------
 
-app.get("/api/health", (req, res) => {
-    res.status(200).json({
-        success: true,
-        message: "Linkly API is running",
-    });
-});
+// Routes
+app.use("/api", healthRoutes);
 
 // ------------------------------------
 // 404 - Route Not Found
