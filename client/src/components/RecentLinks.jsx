@@ -1,16 +1,19 @@
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     Copy,
+    Check,
     Trash2,
     ExternalLink,
     Clock,
     Link2,
     ChartLine,
+    AlertCircle,
 } from "lucide-react";
 
 function RecentLinks({
-    links,
+    links = [],
+    now = Date.now(),
     onCopy,
     onDelete,
     onAnalytics,
@@ -18,19 +21,64 @@ function RecentLinks({
     analyticsLoadingCode,
 }) {
     const [copiedCode, setCopiedCode] = useState(null);
+    const [copyError, setCopyError] = useState("");
+
+    const timers = useRef(new Map());
+
+    useEffect(() => {
+        return () => {
+            timers.current.forEach((timer) => clearTimeout(timer));
+            timers.current.clear();
+        };
+    }, []);
 
     const handleCopy = async (link) => {
+        if (!link?.shortUrl || !link?.shortCode) {
+            setCopyError("This link is missing required information.");
+            return;
+        }
+
+        const expired =
+            link.expiresAt &&
+            new Date(link.expiresAt).getTime() <= now;
+
+        if (expired) {
+            setCopyError("This link has expired and cannot be shared as an active link.");
+            return;
+        }
+
         try {
-            await onCopy(link.shortUrl);
+            setCopyError("");
+
+            const copied = await onCopy(link.shortUrl);
+
+            if (copied === false) return;
+
+            const existingTimer = timers.current.get(link.shortCode);
+
+            if (existingTimer) {
+                clearTimeout(existingTimer);
+            }
+
             setCopiedCode(link.shortCode);
 
-            setTimeout(() => {
-                setCopiedCode(null);
+            const timer = setTimeout(() => {
+                setCopiedCode((current) =>
+                    current === link.shortCode ? null : current
+                );
+
+                timers.current.delete(link.shortCode);
             }, 2000);
-        } catch {
-            setCopiedCode(null);
+
+            timers.current.set(link.shortCode, timer);
+        } catch (error) {
+            setCopyError(
+                error.message || "Unable to copy this link."
+            );
         }
     };
+
+    const safeLinks = Array.isArray(links) ? links : [];
 
     return (
         <section id="recent-links" className="recent-links-section">
@@ -41,11 +89,17 @@ function RecentLinks({
                 </div>
 
                 <span className="links-count">
-                    {links.length} links
+                    {safeLinks.length} links
                 </span>
             </div>
 
-            {links.length === 0 ? (
+            {copyError && (
+                <p className="error-message" role="alert">
+                    {copyError}
+                </p>
+            )}
+
+            {safeLinks.length === 0 ? (
                 <div className="empty-links">
                     <Link2 size={32} />
                     <h3>No links yet</h3>
@@ -53,88 +107,157 @@ function RecentLinks({
                 </div>
             ) : (
                 <div className="recent-links-list">
-                    {links.map((link) => (
-                        <article
-                            className="recent-link-card"
-                            key={link.shortCode}
-                        >
-                            <div className="recent-link-info">
-                                <a
-                                    href={link.shortUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="recent-short-url"
-                                >
-                                    {link.shortUrl}
-                                    <ExternalLink size={14} />
-                                </a>
+                    {safeLinks.map((link) => {
+                        if (!link?.shortCode) return null;
 
-                                <p className="recent-original-url">
-                                    {link.originalUrl}
-                                </p>
+                        const expirationTime = link.expiresAt
+                            ? new Date(link.expiresAt).getTime()
+                            : null;
 
-                                <span className="recent-date">
-                                    <Clock size={13} />
-                                    Created:{" "}
-                                    {new Date(
-                                        link.createdAt
-                                    ).toLocaleString()}
-                                </span>
+                        const hasExpiration =
+                            expirationTime !== null &&
+                            Number.isFinite(expirationTime);
 
-                                <span className="recent-date">
-                                    <Clock size={13} />
-                                    {link.expiresAt
-                                        ? `Expires: ${new Date(
-                                              link.expiresAt
-                                          ).toLocaleString()}`
-                                        : "Never expires"}
-                                </span>
-                            </div>
+                        const expired =
+                            hasExpiration && expirationTime <= now;
 
-                            <div className="recent-link-actions">
-                                <button
-                                    type="button"
-                                    onClick={() => onAnalytics(link)}
-                                    disabled={
-                                        analyticsLoadingCode ===
-                                        link.shortCode
-                                    }
-                                    aria-label="View link analytics"
-                                >
-                                    <ChartLine size={16} />
-                                    {analyticsLoadingCode === link.shortCode
-                                        ? "Loading"
-                                        : "Analytics"}
-                                </button>
+                        const createdDate = link.createdAt
+                            ? new Date(link.createdAt)
+                            : null;
 
-                                <button
-                                    type="button"
-                                    onClick={() => handleCopy(link)}
-                                    aria-label="Copy short URL"
-                                >
-                                    <Copy size={16} />
-                                    {copiedCode === link.shortCode
-                                        ? "Copied"
-                                        : "Copy"}
-                                </button>
+                        const validCreatedDate =
+                            createdDate &&
+                            !Number.isNaN(createdDate.getTime());
 
-                                <button
-                                    type="button"
-                                    className="recent-delete-button"
-                                    disabled={
-                                        deletingCode === link.shortCode
-                                    }
-                                    onClick={() => onDelete(link)}
-                                    aria-label="Delete short URL"
-                                >
-                                    <Trash2 size={16} />
-                                    {deletingCode === link.shortCode
-                                        ? "Deleting"
-                                        : "Delete"}
-                                </button>
-                            </div>
-                        </article>
-                    ))}
+                        const expirationDate = hasExpiration
+                            ? new Date(expirationTime)
+                            : null;
+
+                        return (
+                            <article
+                                className={`recent-link-card ${
+                                    expired ? "recent-link-expired" : ""
+                                }`}
+                                key={link.shortCode}
+                            >
+                                <div className="recent-link-info">
+                                    <div className="recent-link-title-row">
+                                        {expired ? (
+                                            <span className="recent-short-url expired-short-url">
+                                                {link.shortUrl || link.shortCode}
+                                            </span>
+                                        ) : (
+                                            <a
+                                                href={link.shortUrl || "#"}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="recent-short-url"
+                                                onClick={(event) => {
+                                                    if (!link.shortUrl) {
+                                                        event.preventDefault();
+                                                    }
+                                                }}
+                                            >
+                                                {link.shortUrl || link.shortCode}
+                                                <ExternalLink size={14} />
+                                            </a>
+                                        )}
+
+                                        {expired && (
+                                            <span className="link-status-expired">
+                                                <AlertCircle size={13} />
+                                                Expired
+                                            </span>
+                                        )}
+
+                                        {!expired && (
+                                            <span className="link-status-active">
+                                                Active
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    <p className="recent-original-url">
+                                        {link.originalUrl || "Original URL unavailable"}
+                                    </p>
+
+                                    <div className="recent-link-dates">
+                                        <span className="recent-date">
+                                            <Clock size={13} />
+                                            Created:{" "}
+                                            {validCreatedDate
+                                                ? createdDate.toLocaleString()
+                                                : "Unknown"}
+                                        </span>
+
+                                        <span className={`recent-date ${
+                                            expired ? "expired-date" : ""
+                                        }`}>
+                                            <Clock size={13} />
+
+                                            {!hasExpiration
+                                                ? "Never expires"
+                                                : expired
+                                                    ? `Expired on: ${expirationDate.toLocaleString()}`
+                                                    : `Expires: ${expirationDate.toLocaleString()}`}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className="recent-link-actions">
+                                    <button
+                                        type="button"
+                                        onClick={() => onAnalytics?.(link)}
+                                        disabled={
+                                            analyticsLoadingCode === link.shortCode
+                                        }
+                                        aria-label={`View analytics for ${link.shortCode}`}
+                                    >
+                                        <ChartLine size={16} />
+                                        {analyticsLoadingCode === link.shortCode
+                                            ? "Loading"
+                                            : "Analytics"}
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => handleCopy(link)}
+                                        disabled={expired}
+                                        aria-label={`Copy ${link.shortCode}`}
+                                        title={
+                                            expired
+                                                ? "This link has expired"
+                                                : "Copy short URL"
+                                        }
+                                    >
+                                        {copiedCode === link.shortCode ? (
+                                            <Check size={16} />
+                                        ) : (
+                                            <Copy size={16} />
+                                        )}
+
+                                        {copiedCode === link.shortCode
+                                            ? "Copied"
+                                            : "Copy"}
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        className="recent-delete-button"
+                                        disabled={deletingCode === link.shortCode}
+                                        onClick={() => onDelete?.(link)}
+                                        aria-label={`Delete ${link.shortCode}`}
+                                    >
+                                        <Trash2 size={16} />
+
+                                        {deletingCode === link.shortCode
+                                            ? "Deleting"
+                                            : "Delete"}
+                                    </button>
+                                </div>
+                            </article>
+                        );
+                    })}
                 </div>
             )}
         </section>

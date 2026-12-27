@@ -1,12 +1,52 @@
 
 export const copyToClipboard = async (text) => {
-    if (!text) {
-        throw new Error("Nothing to copy");
+    if (typeof text !== "string" || !text.trim()) {
+        throw new Error("Nothing to copy.");
     }
 
-    if (!navigator.clipboard) {
-        throw new Error("Clipboard is not supported by this browser");
+    // Modern clipboard API
+    if (
+        typeof navigator !== "undefined" &&
+        navigator.clipboard?.writeText
+    ) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            // Try the fallback below.
+        }
     }
 
-    await navigator.clipboard.writeText(text);
+    // Legacy fallback for supported browsers
+    if (typeof document !== "undefined") {
+        const textarea = document.createElement("textarea");
+
+        textarea.value = text;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        textarea.style.pointerEvents = "none";
+
+        document.body.appendChild(textarea);
+        textarea.select();
+        textarea.setSelectionRange(0, textarea.value.length);
+
+        let copied = false;
+
+        try {
+            copied = document.execCommand("copy");
+        } catch {
+            copied = false;
+        } finally {
+            textarea.remove();
+        }
+
+        if (copied) {
+            return true;
+        }
+    }
+
+    throw new Error(
+        "Unable to copy automatically. Please copy the link manually."
+    );
 };

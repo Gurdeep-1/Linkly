@@ -1,7 +1,7 @@
 
-import { Link2 } from "lucide-react";
+import { Link2, Sun, Moon } from "lucide-react";
 
-function Navbar() {
+function Navbar({ theme, onToggleTheme }) {
     return (
         <nav className="navbar">
             <a href="/" className="navbar-logo">
@@ -12,6 +12,28 @@ function Navbar() {
             <div className="navbar-links">
                 <a href="#shortener">Shorten URL</a>
                 <a href="#recent-links">My Links</a>
+
+                <button
+                    type="button"
+                    className="theme-toggle"
+                    onClick={onToggleTheme}
+                    aria-label={
+                        theme === "dark"
+                            ? "Switch to light mode"
+                            : "Switch to dark mode"
+                    }
+                    title={
+                        theme === "dark"
+                            ? "Switch to light mode"
+                            : "Switch to dark mode"
+                    }
+                >
+                    {theme === "dark" ? (
+                        <Sun size={19} />
+                    ) : (
+                        <Moon size={19} />
+                    )}
+                </button>
             </div>
         </nav>
     );

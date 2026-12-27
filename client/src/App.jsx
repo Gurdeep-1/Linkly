@@ -1,5 +1,6 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LoaderCircle, X, RefreshCw } from "lucide-react";
 
 import Navbar from "./components/Navbar";
 import Hero from "./components/Hero";
@@ -12,6 +13,7 @@ import {
     deleteShortUrl,
     checkAliasAvailability,
     getUrlAnalytics,
+    getApiErrorMessage,
 } from "./services/urlService";
 
 import {
@@ -24,34 +26,88 @@ import { copyToClipboard } from "./utils/clipboard";
 
 import "./App.css";
 
+function getInitialTheme() {
+    try {
+        return localStorage.getItem("linkly_theme") || "light";
+    } catch {
+        return "light";
+    }
+}
+
 function App() {
+    // URL form
     const [originalUrl, setOriginalUrl] = useState("");
     const [customAlias, setCustomAlias] = useState("");
     const [expirationOption, setExpirationOption] = useState("never");
     const [customExpiration, setCustomExpiration] = useState("");
 
+    // Alias validation
     const [aliasStatus, setAliasStatus] = useState("idle");
 
+    // Guest links
     const [links, setLinks] = useState(() => getGuestLinks());
     const [result, setResult] = useState(null);
 
+    // Loading states
     const [loading, setLoading] = useState(false);
     const [deletingCode, setDeletingCode] = useState(null);
 
+    // Analytics
     const [analyticsLoadingCode, setAnalyticsLoadingCode] = useState(null);
+    const [analyticsTarget, setAnalyticsTarget] = useState(null);
     const [selectedAnalytics, setSelectedAnalytics] = useState(null);
     const [analyticsError, setAnalyticsError] = useState("");
 
+    // Feedback
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
 
-    // Check custom alias availability with a short delay
+    // Theme
+    const [theme, setTheme] = useState(getInitialTheme);
+
+    // Current time: refresh expiry status every 30 seconds
+    const [now, setNow] = useState(() => Date.now());
+
+    // Request controls
+    const aliasRequestId = useRef(0);
+    const analyticsRequestId = useRef(0);
+    const analyticsController = useRef(null);
+    const submissionInProgress = useRef(false);
+
+    // Persist theme
+    useEffect(() => {
+        try {
+            localStorage.setItem("linkly_theme", theme);
+        } catch {
+            // Theme remains available for the current session.
+        }
+    }, [theme]);
+
+    const toggleTheme = () => {
+        setTheme((current) =>
+            current === "light" ? "dark" : "light"
+        );
+    };
+
+    // Refresh expiry state periodically
+    useEffect(() => {
+        const timer = setInterval(() => {
+            setNow(Date.now());
+        }, 30000);
+
+        return () => clearInterval(timer);
+    }, []);
+
+    // Check custom alias with debounce and cancellation
     useEffect(() => {
         const alias = customAlias.trim();
+        const controller = new AbortController();
+        const requestId = ++aliasRequestId.current;
 
         if (!alias) {
             setAliasStatus("idle");
-            return;
+
+            return () => controller.abort();
         }
 
         if (
@@ -60,35 +116,52 @@ function App() {
             !/^[a-zA-Z0-9_-]+$/.test(alias)
         ) {
             setAliasStatus("invalid");
-            return;
+
+            return () => controller.abort();
         }
 
         setAliasStatus("checking");
 
         const timer = setTimeout(async () => {
             try {
-                const data = await checkAliasAvailability(alias);
+                const data = await checkAliasAvailability(
+                    alias,
+                    controller.signal
+                );
+
+                if (requestId !== aliasRequestId.current) return;
+
                 setAliasStatus(
                     data.available ? "available" : "taken"
                 );
-            } catch {
+            } catch (err) {
+                if (controller.signal.aborted) return;
+                if (requestId !== aliasRequestId.current) return;
+
                 setAliasStatus("error");
             }
         }, 400);
 
-        return () => clearTimeout(timer);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
     }, [customAlias]);
 
-    // Create a shortened URL
-    const handleShorten = async (e) => {
-        e.preventDefault();
+    // Create a short URL
+    const handleShorten = async (event) => {
+        event.preventDefault();
+
+        if (submissionInProgress.current) return;
 
         const trimmedUrl = originalUrl.trim();
         const alias = customAlias.trim();
 
+        setMessage("");
+        setError("");
+
         if (!trimmedUrl) {
             setError("Please enter a URL.");
-            setMessage("");
             return;
         }
 
@@ -100,22 +173,27 @@ function App() {
             setError(
                 "Please enter a valid URL, including https:// or http://."
             );
-            setMessage("");
             return;
         }
 
         if (!["http:", "https:"].includes(parsedUrl.protocol)) {
             setError("Only HTTP and HTTPS URLs are allowed.");
-            setMessage("");
             return;
         }
 
         if (alias && aliasStatus !== "available") {
+            const aliasErrors = {
+                taken: "This custom alias is already taken.",
+                checking: "Please wait while we check your alias.",
+                error: "Unable to check alias availability. Please try again.",
+                invalid: "Please enter a valid custom alias.",
+            };
+
             setError(
-                aliasStatus === "taken"
-                    ? "This custom alias is already taken."
-                    : "Please enter a valid and available custom alias."
+                aliasErrors[aliasStatus] ||
+                "Please enter a valid and available custom alias."
             );
+
             return;
         }
 
@@ -146,14 +224,20 @@ function App() {
                 "30days": 30 * 24 * 60 * 60 * 1000,
             };
 
+            const duration = durations[expirationOption];
+
+            if (!duration) {
+                setError("Invalid expiration option.");
+                return;
+            }
+
             expiresAt = new Date(
-                Date.now() + durations[expirationOption]
+                Date.now() + duration
             ).toISOString();
         }
 
+        submissionInProgress.current = true;
         setLoading(true);
-        setMessage("");
-        setError("");
         setResult(null);
 
         try {
@@ -180,56 +264,122 @@ function App() {
             setCustomAlias("");
             setExpirationOption("never");
             setCustomExpiration("");
+
+            setNow(Date.now());
         } catch (err) {
             setError(
-                err.response?.data?.message ||
-                err.message ||
-                "Unable to create your short URL."
+                getApiErrorMessage(
+                    err,
+                    "Unable to create your short URL."
+                ) || "Unable to create your short URL."
             );
         } finally {
+            submissionInProgress.current = false;
             setLoading(false);
         }
     };
 
-    // Copy a shortened URL
+    // Copy a URL
     const handleCopy = async (shortUrl) => {
-        await copyToClipboard(shortUrl);
+        try {
+            await copyToClipboard(shortUrl);
 
-        setMessage("Link copied to clipboard!");
-        setError("");
+            setMessage("Link copied to clipboard!");
+            setError("");
+
+            return true;
+        } catch (err) {
+            setMessage("");
+            setError(
+                err.message || "Unable to copy the link."
+            );
+
+            return false;
+        }
     };
 
-    // Load protected analytics for a guest link
+    // Open analytics
     const handleAnalytics = async (link) => {
+        analyticsController.current?.abort();
+
+        const controller = new AbortController();
+        analyticsController.current = controller;
+
+        const requestId = ++analyticsRequestId.current;
+
+        setAnalyticsTarget(link);
         setAnalyticsLoadingCode(link.shortCode);
-        setAnalyticsError("");
         setSelectedAnalytics(null);
+        setAnalyticsError("");
 
         try {
             const data = await getUrlAnalytics(
                 link.shortCode,
-                link.managementToken
+                link.managementToken,
+                controller.signal
             );
+
+            if (requestId !== analyticsRequestId.current) return;
 
             setSelectedAnalytics(data);
         } catch (err) {
+            if (controller.signal.aborted) return;
+            if (requestId !== analyticsRequestId.current) return;
+
             setAnalyticsError(
-                err.response?.data?.message ||
-                "Unable to load analytics for this link."
+                getApiErrorMessage(
+                    err,
+                    "Unable to load analytics for this link."
+                ) || "Unable to load analytics."
             );
         } finally {
-            setAnalyticsLoadingCode(null);
+            if (requestId === analyticsRequestId.current) {
+                setAnalyticsLoadingCode(null);
+            }
         }
     };
 
-    // Close analytics dashboard
-    const closeAnalytics = () => {
+    // Close analytics
+    const closeAnalytics = useCallback(() => {
+        analyticsRequestId.current++;
+
+        analyticsController.current?.abort();
+        analyticsController.current = null;
+
+        setAnalyticsTarget(null);
         setSelectedAnalytics(null);
         setAnalyticsError("");
-    };
+        setAnalyticsLoadingCode(null);
+    }, []);
 
-    // Delete a shortened URL securely
+    // Close analytics with Escape
+    useEffect(() => {
+        if (!analyticsTarget) return;
+
+        const handleEscape = (event) => {
+            if (event.key === "Escape") {
+                closeAnalytics();
+            }
+        };
+
+        window.addEventListener("keydown", handleEscape);
+
+        return () => {
+            window.removeEventListener("keydown", handleEscape);
+        };
+    }, [analyticsTarget, closeAnalytics]);
+
+    // Abort analytics request on unmount
+    useEffect(() => {
+        return () => {
+            analyticsController.current?.abort();
+        };
+    }, []);
+
+    // Delete a link
     const handleDelete = async (link) => {
+        if (!link?.shortCode || deletingCode) return;
+
         const confirmed = window.confirm(
             "Are you sure you want to permanently delete this link?"
         );
@@ -253,16 +403,17 @@ function App() {
                 setResult(null);
             }
 
-            if (selectedAnalytics?.url.short_code === link.shortCode) {
+            if (analyticsTarget?.shortCode === link.shortCode) {
                 closeAnalytics();
             }
 
             setMessage("Short URL deleted successfully!");
         } catch (err) {
             setError(
-                err.response?.data?.message ||
-                err.message ||
-                "Unable to delete this link."
+                getApiErrorMessage(
+                    err,
+                    "Unable to delete this link."
+                ) || "Unable to delete this link."
             );
         } finally {
             setDeletingCode(null);
@@ -270,8 +421,11 @@ function App() {
     };
 
     return (
-        <div className="app">
-            <Navbar />
+        <div className="app" data-theme={theme}>
+            <Navbar
+                theme={theme}
+                onToggleTheme={toggleTheme}
+            />
 
             <main>
                 <Hero
@@ -290,11 +444,15 @@ function App() {
 
                 <div className="feedback-container" aria-live="polite">
                     {message && (
-                        <p className="success-message">{message}</p>
+                        <p className="success-message" role="status">
+                            {message}
+                        </p>
                     )}
 
                     {error && (
-                        <p className="error-message">{error}</p>
+                        <p className="error-message" role="alert">
+                            {error}
+                        </p>
                     )}
                 </div>
 
@@ -306,27 +464,87 @@ function App() {
 
                     <RecentLinks
                         links={links}
+                        now={now}
                         onCopy={handleCopy}
                         onDelete={handleDelete}
                         onAnalytics={handleAnalytics}
                         deletingCode={deletingCode}
                         analyticsLoadingCode={analyticsLoadingCode}
                     />
-
-                    {analyticsError && (
-                        <p className="error-message analytics-error">
-                            {analyticsError}
-                        </p>
-                    )}
-
-                    {selectedAnalytics && (
-                        <AnalyticsDashboard
-                            analytics={selectedAnalytics}
-                            onClose={closeAnalytics}
-                        />
-                    )}
                 </div>
             </main>
+
+            {/* Analytics modal */}
+            {analyticsTarget && (
+                <div
+                    className="analytics-overlay"
+                    onClick={closeAnalytics}
+                    role="presentation"
+                >
+                    <div
+                        className="analytics-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="analytics-modal-title"
+                        onClick={(event) => event.stopPropagation()}
+                    >
+                        <div className="analytics-modal-topbar">
+                            <div>
+                                <span>LINKLY INSIGHTS</span>
+                                <h2 id="analytics-modal-title">
+                                    Link analytics
+                                </h2>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={closeAnalytics}
+                                aria-label="Close analytics"
+                                className="analytics-modal-close"
+                            >
+                                <X size={21} />
+                            </button>
+                        </div>
+
+                        {analyticsLoadingCode === analyticsTarget.shortCode && (
+                            <div className="analytics-loading-state">
+                                <LoaderCircle
+                                    size={34}
+                                    className="spinner"
+                                />
+
+                                <h3>Loading your analytics</h3>
+
+                                <p>
+                                    Fetching click activity and link statistics...
+                                </p>
+                            </div>
+                        )}
+
+                        {analyticsError && (
+                            <div className="analytics-modal-error">
+                                <h3>Couldn't load analytics</h3>
+                                <p>{analyticsError}</p>
+
+                                <button
+                                    type="button"
+                                    onClick={() => handleAnalytics(analyticsTarget)}
+                                >
+                                    <RefreshCw size={16} />
+                                    Try again
+                                </button>
+                            </div>
+                        )}
+
+                        {selectedAnalytics && (
+                            <AnalyticsDashboard
+                                analytics={selectedAnalytics}
+                                onClose={closeAnalytics}
+                            />
+                        )}
+                    </div>
+                </div>
+            )}
 
             <footer className="app-footer">
                 <p>Made for sharing. No account required.</p>
