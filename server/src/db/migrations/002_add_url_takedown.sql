@@ -1,0 +1,6 @@
+ALTER TABLE urls
+ADD COLUMN IF NOT EXISTS is_disabled BOOLEAN
+NOT NULL DEFAULT FALSE;
+
+CREATE INDEX IF NOT EXISTS idx_urls_is_disabled
+ON urls (is_disabled);

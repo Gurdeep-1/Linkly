@@ -8,6 +8,7 @@ import healthRoutes from "./routes/health.routes.js";
 import urlRoutes from "./routes/url.routes.js";
 import redirectRoutes from "./routes/redirect.routes.js";
 import reportRoutes from "./routes/report.routes.js";
+import adminRoutes from "./routes/admin.routes.js";
 
 dotenv.config();
 
@@ -45,8 +46,12 @@ app.use(
             // Reject unapproved origins without creating a server error.
             return callback(null, false);
         },
-        methods: ["GET", "POST", "DELETE", "OPTIONS"],
-        allowedHeaders: ["Content-Type", "x-management-token"],
+        methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+         allowedHeaders: [
+              "Content-Type",
+              "x-management-token",
+              "x-admin-api-key",
+             ],
     })
 );
 
@@ -61,6 +66,7 @@ app.use("/api", healthRoutes);
 app.use("/api/urls", urlRoutes);
 app.use("/", redirectRoutes);
 app.use("/api/reports", reportRoutes);
+app.use("/api/admin", adminRoutes);
 
 // ------------------------------------
 // 404 - Route Not Found

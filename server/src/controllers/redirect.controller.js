@@ -64,6 +64,14 @@ export const redirectToOriginalUrl = async (req, res, next) => {
             });
         }
 
+        // URL has been disabled by an administrator.
+       if (url.is_disabled) {
+         return res.status(410).json({
+          success: false,
+          message: "This short URL has been disabled due to an abuse report",
+        });
+     }
+
         // Short URL has expired.
         if (url.is_expired) {
             return res.status(410).json({

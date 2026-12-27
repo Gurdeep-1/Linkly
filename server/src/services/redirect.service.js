@@ -8,23 +8,23 @@ export const findUrlByShortCode = async (shortCode, referrer = null) => {
         await client.query("BEGIN");
 
         // Find and lock the URL row while processing this click.
-        const result = await client.query(
-            `
-            SELECT
-                id,
-                original_url,
-                expires_at,
-                (
-                    expires_at IS NOT NULL
-                    AND expires_at <= NOW()
-                ) AS is_expired
-            FROM urls
-            WHERE short_code = $1
-            FOR UPDATE;
-            `,
-            [shortCode]
-        );
-
+       const result = await client.query(
+    `
+    SELECT
+        id,
+        original_url,
+        expires_at,
+        is_disabled,
+        (
+            expires_at IS NOT NULL
+            AND expires_at <= NOW()
+        ) AS is_expired
+    FROM urls
+    WHERE short_code = $1
+    FOR UPDATE;
+    `,
+    [shortCode]
+);
         const url = result.rows[0];
 
         if (!url) {
