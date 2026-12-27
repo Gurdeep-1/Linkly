@@ -1,32 +1,52 @@
-import healthRoutes from "./routes/health.routes.js";
-import urlRoutes from "./routes/url.routes.js";
-import redirectRoutes from "./routes/redirect.routes.js";
+
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import dotenv from "dotenv";
+
+import healthRoutes from "./routes/health.routes.js";
+import urlRoutes from "./routes/url.routes.js";
+import redirectRoutes from "./routes/redirect.routes.js";
+import reportRoutes from "./routes/report.routes.js";
 
 dotenv.config();
 
 // Initialize Express
 const app = express();
 
-// Environment configuration
-const PORT = process.env.PORT || 5000;
-const CLIENT_URL =
-    process.env.CLIENT_URL || "http://localhost:5173";
+// ------------------------------------
+// Environment Configuration
+// ------------------------------------
+
+const PORT = process.env.PORT || 5001;
+
+const allowedOrigins = (
+    process.env.CLIENT_URL || "http://localhost:5173"
+)
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 
 // ------------------------------------
-// Middleware
+// Security Middleware
 // ------------------------------------
 
 // Security headers
 app.use(helmet());
 
-// Configurable CORS
+// CORS configuration
 app.use(
     cors({
-        origin: CLIENT_URL,
+        origin: (origin, callback) => {
+            if (!origin || allowedOrigins.includes(origin)) {
+                return callback(null, true);
+            }
+
+            // Reject unapproved origins without creating a server error.
+            return callback(null, false);
+        },
+        methods: ["GET", "POST", "DELETE", "OPTIONS"],
+        allowedHeaders: ["Content-Type", "x-management-token"],
     })
 );
 
@@ -34,13 +54,13 @@ app.use(
 app.use(express.json({ limit: "10kb" }));
 
 // ------------------------------------
-// Health Check Route
+// Routes
 // ------------------------------------
 
-// Routes
 app.use("/api", healthRoutes);
 app.use("/api/urls", urlRoutes);
 app.use("/", redirectRoutes);
+app.use("/api/reports", reportRoutes);
 
 // ------------------------------------
 // 404 - Route Not Found
@@ -58,7 +78,7 @@ app.use((req, res) => {
 // ------------------------------------
 
 app.use((err, req, res, next) => {
-    console.error("Server Error:", err);
+    console.error("Server Error:", err.message);
 
     const statusCode =
         Number.isInteger(err.status) &&
@@ -82,4 +102,5 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, () => {
     console.log(`Linkly server running on port ${PORT}`);
+    console.log("Allowed frontend origins:", allowedOrigins);
 });

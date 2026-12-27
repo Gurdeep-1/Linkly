@@ -42,11 +42,10 @@ export const createShortUrl = async ({
 }) => {
     const maxRetries = 5;
 
-    const managementToken = generateManagementToken();
-    const managementTokenHash =
-        hashManagementToken(managementToken);
+    // Normalize custom alias
+    customAlias = customAlias?.trim().toLowerCase() || null;
 
-    // Check custom alias before attempting insertion
+    // Check custom alias before generating a management token
     if (customAlias) {
         const available = await checkAliasAvailability(customAlias);
 
@@ -56,6 +55,11 @@ export const createShortUrl = async ({
             throw error;
         }
     }
+
+    // Generate management token after alias validation
+    const managementToken = generateManagementToken();
+    const managementTokenHash =
+        hashManagementToken(managementToken);
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
         const shortCode = customAlias || generateShortCode();
@@ -90,7 +94,7 @@ export const createShortUrl = async ({
             };
 
         } catch (error) {
-            // A custom alias collision should not generate a random code.
+            // Custom alias collision: return an error without retrying
             if (error.code === "23505" && customAlias) {
                 const conflict = new Error(
                     "This custom alias is already taken"
@@ -99,7 +103,7 @@ export const createShortUrl = async ({
                 throw conflict;
             }
 
-            // Retry only when a randomly generated code collides.
+            // Retry only when a randomly generated short code collides
             if (error.code === "23505" && attempt < maxRetries) {
                 continue;
             }
