@@ -30,11 +30,30 @@ export const createUrl = async (req, res, next) => {
                 expiresAt: url.expires_at,
             },
         });
+
     } catch (error) {
+
+        // Custom alias already taken.
         if (error.code === "ALIAS_TAKEN") {
             return res.status(409).json({
                 success: false,
                 message: error.message,
+            });
+        }
+
+        // Google Web Risk identified a dangerous URL.
+        if (error.code === "UNSAFE_URL") {
+            return res.status(400).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
+        // Google Web Risk unavailable or not configured.
+        if (error.statusCode === 503) {
+            return res.status(503).json({
+                success: false,
+                message: "URL safety verification is temporarily unavailable. Please try again later.",
             });
         }
 

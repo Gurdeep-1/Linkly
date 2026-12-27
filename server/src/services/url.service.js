@@ -7,6 +7,8 @@ import {
     hashManagementToken,
 } from "../utils/generateManagementToken.js";
 
+import { checkUrlWithWebRisk } from "./webRisk.service.js";
+
 const RESERVED_ALIASES = [
     "api",
     "login",
@@ -42,22 +44,40 @@ export const createShortUrl = async ({
 }) => {
     const maxRetries = 5;
 
-    // Normalize custom alias
+    // Normalize custom alias.
     customAlias = customAlias?.trim().toLowerCase() || null;
 
-    // Check custom alias before generating a management token
+    // Check destination URL against Google Web Risk.
+    const securityCheck = await checkUrlWithWebRisk(originalUrl);
+
+    if (securityCheck.isThreat) {
+        const error = new Error(
+            "This URL has been identified as potentially unsafe."
+        );
+
+        error.code = "UNSAFE_URL";
+        error.threatTypes = securityCheck.threatTypes;
+
+        throw error;
+    }
+
+    // Check custom alias before generating a management token.
     if (customAlias) {
         const available = await checkAliasAvailability(customAlias);
 
         if (!available) {
-            const error = new Error("This custom alias is already taken");
+            const error = new Error(
+                "This custom alias is already taken"
+            );
+
             error.code = "ALIAS_TAKEN";
             throw error;
         }
     }
 
-    // Generate management token after alias validation
+    // Generate management token after validation.
     const managementToken = generateManagementToken();
+
     const managementTokenHash =
         hashManagementToken(managementToken);
 
@@ -94,16 +114,17 @@ export const createShortUrl = async ({
             };
 
         } catch (error) {
-            // Custom alias collision: return an error without retrying
+            // Custom alias collision: return an error without retrying.
             if (error.code === "23505" && customAlias) {
                 const conflict = new Error(
                     "This custom alias is already taken"
                 );
+
                 conflict.code = "ALIAS_TAKEN";
                 throw conflict;
             }
 
-            // Retry only when a randomly generated short code collides
+            // Retry only when a randomly generated short code collides.
             if (error.code === "23505" && attempt < maxRetries) {
                 continue;
             }
