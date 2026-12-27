@@ -5,11 +5,13 @@ import Navbar from "./components/Navbar";
 import Hero from "./components/Hero";
 import ResultCard from "./components/ResultCard";
 import RecentLinks from "./components/RecentLinks";
+import AnalyticsDashboard from "./components/AnalyticsDashboard";
 
 import {
     createShortUrl,
     deleteShortUrl,
     checkAliasAvailability,
+    getUrlAnalytics,
 } from "./services/urlService";
 
 import {
@@ -35,6 +37,10 @@ function App() {
 
     const [loading, setLoading] = useState(false);
     const [deletingCode, setDeletingCode] = useState(null);
+
+    const [analyticsLoadingCode, setAnalyticsLoadingCode] = useState(null);
+    const [selectedAnalytics, setSelectedAnalytics] = useState(null);
+    const [analyticsError, setAnalyticsError] = useState("");
 
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
@@ -123,8 +129,10 @@ function App() {
 
             const expirationDate = new Date(customExpiration);
 
-            if (Number.isNaN(expirationDate.getTime()) ||
-                expirationDate.getTime() <= Date.now()) {
+            if (
+                Number.isNaN(expirationDate.getTime()) ||
+                expirationDate.getTime() <= Date.now()
+            ) {
                 setError("Expiration date must be in the future.");
                 return;
             }
@@ -191,6 +199,35 @@ function App() {
         setError("");
     };
 
+    // Load protected analytics for a guest link
+    const handleAnalytics = async (link) => {
+        setAnalyticsLoadingCode(link.shortCode);
+        setAnalyticsError("");
+        setSelectedAnalytics(null);
+
+        try {
+            const data = await getUrlAnalytics(
+                link.shortCode,
+                link.managementToken
+            );
+
+            setSelectedAnalytics(data);
+        } catch (err) {
+            setAnalyticsError(
+                err.response?.data?.message ||
+                "Unable to load analytics for this link."
+            );
+        } finally {
+            setAnalyticsLoadingCode(null);
+        }
+    };
+
+    // Close analytics dashboard
+    const closeAnalytics = () => {
+        setSelectedAnalytics(null);
+        setAnalyticsError("");
+    };
+
     // Delete a shortened URL securely
     const handleDelete = async (link) => {
         const confirmed = window.confirm(
@@ -214,6 +251,10 @@ function App() {
 
             if (result?.shortCode === link.shortCode) {
                 setResult(null);
+            }
+
+            if (selectedAnalytics?.url.short_code === link.shortCode) {
+                closeAnalytics();
             }
 
             setMessage("Short URL deleted successfully!");
@@ -267,8 +308,23 @@ function App() {
                         links={links}
                         onCopy={handleCopy}
                         onDelete={handleDelete}
+                        onAnalytics={handleAnalytics}
                         deletingCode={deletingCode}
+                        analyticsLoadingCode={analyticsLoadingCode}
                     />
+
+                    {analyticsError && (
+                        <p className="error-message analytics-error">
+                            {analyticsError}
+                        </p>
+                    )}
+
+                    {selectedAnalytics && (
+                        <AnalyticsDashboard
+                            analytics={selectedAnalytics}
+                            onClose={closeAnalytics}
+                        />
+                    )}
                 </div>
             </main>
 

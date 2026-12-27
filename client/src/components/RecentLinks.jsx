@@ -6,13 +6,16 @@ import {
     ExternalLink,
     Clock,
     Link2,
+    ChartLine,
 } from "lucide-react";
 
 function RecentLinks({
     links,
     onCopy,
     onDelete,
+    onAnalytics,
     deletingCode,
+    analyticsLoadingCode,
 }) {
     const [copiedCode, setCopiedCode] = useState(null);
 
@@ -73,7 +76,9 @@ function RecentLinks({
                                 <span className="recent-date">
                                     <Clock size={13} />
                                     Created:{" "}
-                                    {new Date(link.createdAt).toLocaleString()}
+                                    {new Date(
+                                        link.createdAt
+                                    ).toLocaleString()}
                                 </span>
 
                                 <span className="recent-date">
@@ -87,6 +92,21 @@ function RecentLinks({
                             </div>
 
                             <div className="recent-link-actions">
+                                <button
+                                    type="button"
+                                    onClick={() => onAnalytics(link)}
+                                    disabled={
+                                        analyticsLoadingCode ===
+                                        link.shortCode
+                                    }
+                                    aria-label="View link analytics"
+                                >
+                                    <ChartLine size={16} />
+                                    {analyticsLoadingCode === link.shortCode
+                                        ? "Loading"
+                                        : "Analytics"}
+                                </button>
+
                                 <button
                                     type="button"
                                     onClick={() => handleCopy(link)}

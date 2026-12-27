@@ -45,3 +45,17 @@ export const deleteShortUrl = async (shortCode, managementToken) => {
 
     return response.status === 204;
 };
+
+// Get analytics for a guest URL
+export const getUrlAnalytics = async (shortCode, managementToken) => {
+    const response = await api.get(
+        `/urls/${encodeURIComponent(shortCode)}/analytics`,
+        {
+            headers: {
+                "x-management-token": managementToken,
+            },
+        }
+    );
+
+    return response.data.data;
+};
