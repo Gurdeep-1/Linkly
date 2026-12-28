@@ -1,5 +1,4 @@
-
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 
 // Rate limiter for URL creation
 export const createUrlLimiter = rateLimit({
