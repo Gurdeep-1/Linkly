@@ -1,42 +1,63 @@
+
 import { rateLimit } from "express-rate-limit";
 
-// Rate limiter for URL creation
-export const createUrlLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    limit: 10,
+// Shared configuration for all Linkly rate limiters.
+const commonOptions = {
+    windowMs: 15 * 60 * 1000,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many requests. Please try again later.",
+    },
+};
 
+// URL creation: 10 requests per 15 minutes.
+export const createUrlLimiter = rateLimit({
+    ...commonOptions,
+    limit: 10,
     message: {
         success: false,
         message: "Too many URL creation requests. Please try again after 15 minutes.",
     },
 });
 
-// Rate limiter for custom alias availability checks
+// Alias availability: 30 requests per 15 minutes.
 export const aliasCheckLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
+    ...commonOptions,
     limit: 30,
-    standardHeaders: "draft-8",
-    legacyHeaders: false,
-
     message: {
         success: false,
         message: "Too many alias checks. Please try again after 15 minutes.",
     },
 });
 
-
-// Rate limiter for abuse report submissions
+// Abuse reports: 5 requests per 15 minutes.
 export const reportLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
+    ...commonOptions,
     limit: 5,
-    standardHeaders: "draft-8",
-    legacyHeaders: false,
-
     message: {
         success: false,
         message: "Too many abuse reports. Please try again after 15 minutes.",
     },
 });
 
+// Guest analytics and deletion: 30 requests per 15 minutes.
+export const managementLimiter = rateLimit({
+    ...commonOptions,
+    limit: 30,
+    message: {
+        success: false,
+        message: "Too many management requests. Please try again after 15 minutes.",
+    },
+});
+
+// Admin endpoints: 30 requests per 15 minutes.
+export const adminLimiter = rateLimit({
+    ...commonOptions,
+    limit: 30,
+    message: {
+        success: false,
+        message: "Too many admin requests. Please try again after 15 minutes.",
+    },
+});

@@ -2,6 +2,7 @@
 import express from "express";
 
 import { verifyAdmin } from "../middleware/verifyAdmin.js";
+import { adminLimiter } from "../middleware/rateLimit.middleware.js";
 
 import {
     getReports,
@@ -11,7 +12,10 @@ import {
 
 const router = express.Router();
 
-// All routes in this file require admin authentication.
+// Apply rate limiting before admin authentication.
+router.use(adminLimiter);
+
+// All routes require admin authentication.
 router.use(verifyAdmin);
 
 router.get("/reports", getReports);
