@@ -1,11 +1,20 @@
 
-import { rateLimit } from "express-rate-limit";
+import {
+    rateLimit,
+    ipKeyGenerator,
+} from "express-rate-limit";
 
-// Shared configuration for all Linkly rate limiters.
+// Use Express's resolved client IP.
+// Do not read forwarded headers directly here.
+const getClientIpKey = (req) => {
+    return ipKeyGenerator(req.ip || "127.0.0.1");
+};
+
 const commonOptions = {
     windowMs: 15 * 60 * 1000,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    keyGenerator: getClientIpKey,
     message: {
         success: false,
         message: "Too many requests. Please try again later.",
@@ -42,7 +51,7 @@ export const reportLimiter = rateLimit({
     },
 });
 
-// Guest analytics and deletion: 30 requests per 15 minutes.
+// Guest management: 30 requests per 15 minutes.
 export const managementLimiter = rateLimit({
     ...commonOptions,
     limit: 30,
