@@ -66,17 +66,19 @@ export const checkUrlWithWebRisk = async (url) => {
     }
 
     // Handle unsuccessful API responses
-    if (!response.ok) {
-        console.error(
-            "Google Web Risk API request failed:",
-            response.status
-        );
+    // Handle unsuccessful API responses
+if (!response.ok) {
+    const errorDetails = await response.text();
 
-        throw new WebRiskError(
-            "Unable to verify URL safety right now"
-        );
-    }
+    console.error("Google Web Risk API error:", {
+        status: response.status,
+        response: errorDetails,
+    });
 
+    throw new WebRiskError(
+        "Unable to verify URL safety right now"
+    );
+}
     let result;
 
     // Parse Google API response
