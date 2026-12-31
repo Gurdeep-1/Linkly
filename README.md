@@ -6,7 +6,7 @@
 
 **Turn a long URL into a short link or a downloadable QR code.** Choose when the link expires and see how often people open it. No account required.
 
-[Quick start](#quick-start) · [Managing links](#managing-links) · [API reference](#api-reference) · [Development](#development) · [Troubleshooting](#troubleshooting)
+[Docker](#run-with-docker) · [Manual setup](#quick-start) · [Managing links](#managing-links) · [API reference](#api-reference) · [Development](#development) · [Troubleshooting](#troubleshooting)
 
 ## What you can do
 
@@ -19,6 +19,32 @@ Imagine you're printing a poster for a workshop. Give the registration form a me
 | Analytics | See lifetime clicks, the last click time, daily activity over 30 days, and the top 10 referrers of all time. |
 | Safety checks | Linkly checks destinations against Google Web Risk for malware and social engineering when you create a link. |
 | Abuse reports | Anyone can report a link through the API. Administrators can dismiss reports or disable links. |
+
+## Run with Docker
+
+With Docker Desktop or Docker Engine and Compose 2.24+ running, open a terminal in the repository root. No local Node.js or PostgreSQL installation is needed.
+
+If you already have `server/.env`, keep it. Otherwise, copy [`server/.env.example`](server/.env.example) to `server/.env` and set `WEB_RISK_API_KEY` to enable link creation. You can start the stack without a key. Set `ADMIN_API_KEY` only if you use moderation.
+
+```bash
+docker compose up --build --detach --wait
+```
+
+Open [Linkly](http://localhost:8080) or check [API health](http://localhost:5002/api/health). For the API examples below, replace port `5001` with `5002`.
+
+| Service | Local address | What runs |
+| --- | --- | --- |
+| `client` | `http://localhost:8080` | Nginx serves the compiled React app. |
+| `server` | `http://localhost:5002` | Node.js runs pending migrations before starting Express. |
+| `db` | Docker network only | PostgreSQL 17 stores data in the `postgres_data` volume. |
+
+Compose overrides the database and URL settings inside the containers. Your local database and environment files stay untouched. The Docker app has its own Recent Links history because it runs on a different browser origin.
+
+- Check status with `docker compose ps` or follow the API logs with `docker compose logs -f server`.
+- Stop the stack with `docker compose down`. The database volume survives shutdown.
+- Rerun the startup command after changing code, ports, or keys. The client reads its API address at build time.
+
+For custom ports, set `LINKLY_WEB_PORT` and `LINKLY_API_PORT` in a `.env` file at the repository root. You can also set `LINKLY_DB_PASSWORD` there **before the first startup** to override the local development password. Changing this variable later won't update an existing database user's password.
 
 ## Quick start
 
