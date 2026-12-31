@@ -1,78 +1,170 @@
-Linkly
-Linkly turns a long URL into a short link you can share as text or a QR code. You can see how often people open it, where they came from, and when the link was last used. You don't need an account.
+# Linkly
 
-Say you're putting a workshop sign-up form on a poster. Pick an alias like workshop, set the link to expire when registration closes, and download the QR code as a PNG. Later, open Recent Links → Analytics in the same browser to see which days brought in the most clicks.
+[![React 19](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev/)
+[![Node.js 24](https://img.shields.io/badge/Node.js-24-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 
-The client uses React and Vite. The API runs on Node.js and Express, with PostgreSQL for links, clicks, and abuse reports.
-How guest links work
-Each link has two parts. The short URL is public. A separate management token lets the creator read analytics or delete the link. Share the URL and keep the token private.
+**Turn a long URL into a short link or a downloadable QR code.** Choose when the link expires and see how often people open it. No account required.
 
-The browser saves the latest 20 links and their tokens in local storage. The server stores only a hash of each token. Clearing site data, switching browsers, or creating enough links to push an older one out of the list can leave you without access to its controls. Removing a link from browser storage doesn't delete it from PostgreSQL.
-Run Linkly locally
-You'll need Node.js 24 with npm, a running PostgreSQL instance, and a Google Web Risk API key for creating links. You can start both services and check the API without a key.
-1. Set up the database and API
+[Quick start](#quick-start) · [Managing links](#managing-links) · [API reference](#api-reference) · [Development](#development) · [Troubleshooting](#troubleshooting)
+
+## What you can do
+
+Imagine you're printing a poster for a workshop. Give the registration form a memorable alias like `workshop`, set the link to expire when registration closes, and download the QR code as a PNG. After the event, open **Recent Links → Analytics** to see which days brought in the most clicks.
+
+| Feature | How it works |
+| --- | --- |
+| Short links | Generate a six-character code or check a custom alias as you type. |
+| Expiration | Choose one hour, one day, seven days, 30 days, a custom date and time, or no expiration. |
+| Analytics | See lifetime clicks, the last click time, daily activity over 30 days, and the top 10 referrers of all time. |
+| Safety checks | Linkly checks destinations against Google Web Risk for malware and social engineering when you create a link. |
+| Abuse reports | Anyone can report a link through the API. Administrators can dismiss reports or disable links. |
+
+## Quick start
+
+Use **Node.js 24** with npm and a running **PostgreSQL** instance. You can start both services and check the API without a Google Web Risk API key. You need a working key to create links.
+
+### 1. Set up the database and server
+
+```bash
 git clone https://github.com/Gurdeep-1/Linkly.git
 cd Linkly/server
 npm ci
 createdb linkly_db
 cp .env.example .env
-If you already have an empty PostgreSQL database, skip createdb. Edit server/.env and replace the sample database credentials with your own.
-Variable	What to set
-DATABASE_URL	PostgreSQL connection string for the database you created
-WEB_RISK_API_KEY	Google API key with access to Web Risk. Link creation returns 503 if the check can't run.
-PORT	API port, usually 5001
-BASE_URL	Public address for short links, such as http://localhost:5001. Leave off the trailing slash and /api.
-CLIENT_URL	Allowed frontend origin, usually http://localhost:5173. Separate multiple origins with commas.
-ADMIN_API_KEY	A private key of your choice, needed only for the moderation endpoints
+```
 
+Skip `createdb` if you already have an empty database. The last command copies the [environment template](server/.env.example) to `server/.env`. Edit that copy to match your local setup.
 
-Keep both API keys in the server environment. Linkly sends the destination URL to Google Web Risk to check for malware and social engineering, so avoid submitting private URLs that contain credentials or access tokens.
+| Variable | What to set |
+| --- | --- |
+| `DATABASE_URL` | Your PostgreSQL connection string, for example `postgresql://user:password@localhost:5432/linkly_db`. |
+| `WEB_RISK_API_KEY` | A Google API key with access to Web Risk. |
+| `ADMIN_API_KEY` | A private key of your choice for the moderation API. Leave it empty to keep admin access disabled. |
+| `PORT` | Express port. Defaults to `5001`. |
+| `BASE_URL` | Public origin used in short links. Defaults to `http://localhost:5001`. Omit `/api` and the trailing slash. |
+| `CLIENT_URL` | Allowed browser origin. Defaults to `http://localhost:5173`. Separate multiple origins with commas. |
 
-From server/, apply the migrations and start Express.
+> [!IMPORTANT]
+> Keep both API keys on the server. Linkly sends the full destination URL to Google Web Risk, so avoid shortening URLs that contain credentials, access tokens, or other private data.
+
+From `server/`, apply the migrations and start Express.
+
+```bash
 npm run migrate
 npm run dev
-The [migration runner](server/src/db/migrate.js) records applied SQL files in schema_migrations. You can run it again after pulling new migrations.
-2. Start the client
+```
+
+Open [the health endpoint](http://localhost:5001/api/health). You should see `{"success":true,"message":"Linkly API is running"}`. This checks Express only. The next steps exercise the database and Web Risk.
+
+### 2. Start the web app
+
 In a second terminal, start from the repository root.
+
+```bash
 cd client
 npm ci
 npm run dev
-Open localhost:5173. The client calls http://localhost:5001/api by default. To point it elsewhere, set VITE_API_BASE_URL in client/.env including the /api suffix, then restart Vite.
-3. Try a link
-Paste https://example.com/, choose an available alias, and select Shorten URL. Open the short link in a new tab. Back in Linkly, open Analytics for that link. You should see the visit in the click count.
+```
 
-To test the API separately, run these commands in another terminal.
-curl -sS http://localhost:5001/api/health
+Open [localhost:5173](http://localhost:5173). The client calls `http://localhost:5001/api` by default. To use a different API, set `VITE_API_BASE_URL` in `client/.env`, **including** the `/api` suffix, and restart Vite.
 
-curl -sS -X POST http://localhost:5001/api/urls \
+### 3. Try your first link
+
+1. Enter `https://example.com/`, choose the alias `workshop`, and select **Shorten URL**.
+2. Open `http://localhost:5001/workshop` in a new tab. You should land on Example Domain.
+3. Return to **Recent Links** and select **Analytics** to see the click.
+4. Select **Generate QR → Download QR Code** on the result card to save a PNG.
+
+> [!TIP]
+> On a phone, `localhost` points to the phone itself. To share a QR code, set `BASE_URL` to a reachable address for the API, restart Express, and create a new link before downloading the PNG.
+
+## Managing links
+
+**Share the short URL. Keep the management token private.** Anyone with the token and short code can read that link's analytics or permanently delete it. The server stores only a hash of the token.
+
+The browser saves the latest **20 links** and their tokens in local storage. Switching browsers, clearing site data, or pushing a link out of the list can leave you without access to its controls. The link stays in PostgreSQL until you delete it. Use **Delete** in Recent Links to remove both the link and its click history.
+
+### How clicks are counted
+
+The [redirect service](server/src/services/redirect.service.js) records each click and updates the running total in one PostgreSQL transaction. Repeat visits and automated previews can add clicks, so the total can exceed the number of visitors. Expired links stop counting clicks. A request to a disabled link can still count before the server returns `410`.
+
+The [analytics service](server/src/services/analytics.service.js) groups traffic by referring origin. For example, Linkly stores `https://news.example.org/posts/42?source=email` as `https://news.example.org`. Missing or invalid referrers appear as **Direct / Unknown**.
+
+## API reference
+
+### Create a link
+
+```bash
+curl -sS http://localhost:5001/api/urls \
   -H 'Content-Type: application/json' \
-  -d '{"originalUrl":"https://example.com/","customAlias":"workshop"}'
-A successful creation returns 201. Open data.shortUrl to try the redirect. Save data.managementToken privately if you want to manage the link later. A link created with curl won't appear in the browser's recent links.
+  -d '{"originalUrl":"https://example.com/","customAlias":"demo-link"}'
+```
 
-Omit customAlias to generate a six-character code. Custom aliases accept 3–32 letters, digits, hyphens, or underscores and are stored in lowercase. To set an expiration, pass expiresAt as a future ISO 8601 timestamp with a time zone.
-API reference
-Method and path	Purpose	Access
-GET /api/health	Check that Express is responding	Public
-GET /api/urls/check/:alias	Check alias availability	Public
-POST /api/urls	Create a short link	Public
-GET /:shortCode	Redirect to the destination with HTTP 302	Public
-GET /api/urls/:code/analytics	Read click totals, daily counts, and referrers	x-management-token
-DELETE /api/urls/:code	Delete a link and its click history	x-management-token
-POST /api/reports	Report a link with shortCode, reason, and an optional description	Public
-GET /api/admin/reports	List pending reports	x-admin-api-key
-PATCH /api/admin/reports/:id/dismiss	Dismiss a report	x-admin-api-key
-PATCH /api/admin/reports/:id/takedown	Disable the reported link	x-admin-api-key
+A successful request returns `201 Created`. Open `data.shortUrl` to test the redirect. Save `data.managementToken` privately for analytics or deletion. Links created with curl won't appear in the browser's Recent Links.
 
+| JSON field | Rules |
+| --- | --- |
+| `originalUrl` | Required. Use an absolute HTTP or HTTPS URL. |
+| `customAlias` | Optional. Use 3–32 ASCII letters, digits, hyphens, or underscores. Linkly lowercases aliases and reserves `api`, `login`, `signup`, and `admin`. Omit this field to generate a code. |
+| `expiresAt` | Optional. Supply a future ISO 8601 timestamp with `Z` or a time zone offset. Omit it for no expiration. |
 
-Report reasons are phishing, malware, spam, scam, and other. The admin routes use the report ID.
-How clicks are counted
-The [redirect service](server/src/services/redirect.service.js) locks the matching URL row, inserts a click, and updates the running total in one PostgreSQL transaction. The [analytics service](server/src/services/analytics.service.js) reads that total, groups clicks by day for the last 30 days, and lists the top 10 referrers across the link's history.
+### Endpoints
 
-Only the referring site's origin is recorded. For example, https://news.example.org/posts/42?source=email becomes https://news.example.org. Missing referrers appear as Direct / Unknown. Counts represent requests, so repeat visits and automated previews can add clicks.
-Troubleshooting
-Symptom	What to check
-Health check works but link creation fails	The health route only checks Express. Verify DATABASE_URL, run the migrations, and check the Web Risk key if you get 503.
-The browser can't reach the API	Compare Vite's actual origin with CLIENT_URL. If Vite chose another port, update the allowed origin and restart the server.
-An alias returns 409	Choose another alias. The names api, login, signup, and admin are reserved.
-A short link returns 410	The link expired or an administrator disabled it.
-A request returns 429	Wait for the [rate limit](server/src/middleware/rateLimit.middleware.js) to reset. Link creation allows 10 requests per IP per 15 minutes.
+All paths are relative to the Express server. Send JSON bodies with `Content-Type: application/json`. For protected routes, send the credential in the header shown.
+
+| Method | Path | Purpose | Authentication header |
+| --- | --- | --- | --- |
+| GET | `/api/health` | Check that Express is running | None |
+| GET | `/api/urls/check/:alias` | Check alias availability | None |
+| POST | `/api/urls` | Create a link | None |
+| GET | `/:shortCode` | Redirect to the destination with HTTP 302 | None |
+| GET | `/api/urls/:code/analytics` | Get totals, daily clicks, and referrers | `x-management-token` |
+| DELETE | `/api/urls/:code` | Delete a link and its click history | `x-management-token` |
+| POST | `/api/reports` | Report a suspicious link | None |
+| GET | `/api/admin/reports` | List pending reports | `x-admin-api-key` |
+| PATCH | `/api/admin/reports/:id/dismiss` | Dismiss a report | `x-admin-api-key` |
+| PATCH | `/api/admin/reports/:id/takedown` | Disable the reported link | `x-admin-api-key` |
+
+To read analytics for the example above, set `MANAGEMENT_TOKEN` in your shell to the token returned at creation.
+
+```bash
+curl -sS http://localhost:5001/api/urls/demo-link/analytics \
+  -H "x-management-token: $MANAGEMENT_TOKEN"
+```
+
+### Reporting a link
+
+Send the short code and a reason to `POST /api/reports`. The optional description can contain up to 1,000 characters.
+
+```json
+{
+  "shortCode": "demo-link",
+  "reason": "phishing",
+  "description": "The destination imitates a sign-in page."
+}
+```
+
+Accepted reasons are `phishing`, `malware`, `spam`, `scam`, and `other`. Administrators use the **report ID** from the pending reports list for both moderation actions.
+
+## Development
+
+| Directory | Stack | Commands |
+| --- | --- | --- |
+| [`client/`](client/) | React 19, Vite 8, Axios, Lucide, QRCode | `npm run dev`, `npm run lint`, `npm run build`, `npm run preview` |
+| [`server/`](server/) | Node.js, Express 5, Zod, Helmet, PostgreSQL | `npm run dev` (watch mode), `npm start`, `npm run migrate` |
+
+To follow a request through the code, start with the [client API calls](client/src/services/urlService.js), then check the [Express routes](server/src/routes/), [controllers](server/src/controllers/), and [services](server/src/services/).
+
+The [migration runner](server/src/db/migrate.js) records applied [SQL files](server/src/db/migrations/) in `schema_migrations`. Run `npm run migrate` from `server/` after pulling new migrations. It skips files already applied.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Health works but alias checks fail | Verify `DATABASE_URL`, confirm PostgreSQL is running, and apply the migrations. |
+| The browser can't reach the API | Match `CLIENT_URL` to the origin Vite printed, including its port. Check that `VITE_API_BASE_URL` ends in `/api`. Restart the affected service after editing its environment. |
+| `503` when creating a link | Verify `WEB_RISK_API_KEY` and connectivity to Google Web Risk. Linkly pauses creation when it can't check the destination. |
+| `409` when choosing an alias | The alias is reserved or taken. Pick another or omit `customAlias`. |
+| `410` when opening a link | The link expired or an administrator disabled it. |
+| `429` after repeated requests | Wait for the [rate limit](server/src/middleware/rateLimit.middleware.js) to reset. Each IP gets 10 creation requests, 30 alias checks, and 5 reports per 15 minutes. |
