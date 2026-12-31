@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { withRedis } from "../db/redis.js";
 
 const WEB_RISK_API_URL = "https://webrisk.googleapis.com/v1/uris:search";
 
@@ -10,6 +13,41 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 1000;
 
 const cache = new Map();
+const cachedVerdict = z.object({
+    expiresAt: z.number().int(),
+    threatTypes: z.array(z.string()),
+});
+
+function remember(key, data, expiresAt) {
+    if (cache.size >= MAX_CACHE_ENTRIES) {
+        cache.delete(cache.keys().next().value);
+    }
+    cache.set(key, { data, expiresAt });
+}
+
+async function readVerdict(key) {
+    const local = cache.get(key);
+    if (local && local.expiresAt > Date.now()) return local.data;
+    cache.delete(key);
+
+    const raw = await withRedis((client) => client.get(key));
+    if (!raw) return null;
+
+    // A malformed or expired entry is a cache miss, never a safety verdict.
+    let entry;
+    try {
+        entry = cachedVerdict.parse(JSON.parse(raw));
+    } catch {
+        return null;
+    }
+    const { expiresAt, threatTypes } = entry;
+    const now = Date.now();
+    if (expiresAt <= now || expiresAt > now + CACHE_TTL_MS) return null;
+
+    const data = { isThreat: threatTypes.length > 0, threatTypes };
+    remember(key, data, expiresAt);
+    return data;
+}
 
 // Custom error for Google Web Risk failures
 class WebRiskError extends Error {
@@ -28,15 +66,10 @@ export const checkUrlWithWebRisk = async (url) => {
         throw new WebRiskError("Web Risk API is not configured");
     }
 
-    // Return cached result if still valid
-    const cachedResult = cache.get(url);
-
-    if (cachedResult && cachedResult.expiresAt > Date.now()) {
-        return cachedResult.data;
-    }
-
-    // Remove expired cache entry
-    cache.delete(url);
+    // Keep destination URLs and their query parameters out of Redis.
+    const key = "linkly:webrisk:v1:" + createHash("sha256").update(url).digest("hex");
+    const cached = await readVerdict(key);
+    if (cached) return cached;
 
     // Prepare Google Web Risk API parameters
     const params = new URLSearchParams();
@@ -65,20 +98,10 @@ export const checkUrlWithWebRisk = async (url) => {
         );
     }
 
-    // Handle unsuccessful API responses
-    // Handle unsuccessful API responses
-if (!response.ok) {
-    const errorDetails = await response.text();
-
-    console.error("Google Web Risk API error:", {
-        status: response.status,
-        response: errorDetails,
-    });
-
-    throw new WebRiskError(
-        "Unable to verify URL safety right now"
-    );
-}
+    if (!response.ok) {
+        console.error("Google Web Risk API error:", response.status);
+        throw new WebRiskError("Unable to verify URL safety right now");
+    }
     let result;
 
     // Parse Google API response
@@ -109,21 +132,12 @@ if (!response.ok) {
         Date.now() + CACHE_TTL_MS
     );
 
-    // Store valid results in cache
+    // Preserve Google's earlier expiry even when another server reads the result.
     if (expiresAt > Date.now()) {
-        // Keep cache size limited
-        if (cache.size >= MAX_CACHE_ENTRIES) {
-            const oldestKey = cache.keys().next().value;
-
-            if (oldestKey !== undefined) {
-                cache.delete(oldestKey);
-            }
-        }
-
-        cache.set(url, {
-            data,
-            expiresAt,
-        });
+        remember(key, data, expiresAt);
+        await withRedis((client) =>
+            client.set(key, JSON.stringify({ threatTypes, expiresAt }), "PXAT", expiresAt)
+        );
     }
 
     return data;

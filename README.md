@@ -6,7 +6,7 @@
 
 **Turn a long URL into a short link or a downloadable QR code.** Choose when the link expires and see how often people open it. No account required.
 
-[Docker](#run-with-docker) · [Manual setup](#quick-start) · [Managing links](#managing-links) · [API reference](#api-reference) · [Development](#development) · [Troubleshooting](#troubleshooting)
+[Docker](#run-with-docker) · [Manual setup](#quick-start) · [Redis](#optional-redis) · [Managing links](#managing-links) · [API reference](#api-reference) · [Development](#development) · [Troubleshooting](#troubleshooting)
 
 ## What you can do
 
@@ -37,6 +37,7 @@ Open [Linkly](http://localhost:8080) or check [API health](http://localhost:5002
 | `client` | `http://localhost:8080` | Nginx serves the compiled React app. |
 | `server` | `http://localhost:5002` | Node.js runs pending migrations before starting Express. |
 | `db` | Docker network only | PostgreSQL 17 stores data in the `postgres_data` volume. |
+| `redis` | Docker network only | Redis 7.4 shares Web Risk results and rate limits. Its data is temporary. |
 
 Compose overrides the database and URL settings inside the containers. Your local database and environment files stay untouched. The Docker app has its own Recent Links history because it runs on a different browser origin.
 
@@ -65,6 +66,7 @@ Skip `createdb` if you already have an empty database. The last command copies t
 | Variable | What to set |
 | --- | --- |
 | `DATABASE_URL` | Your PostgreSQL connection string, for example `postgresql://user:password@localhost:5432/linkly_db`. |
+| `REDIS_URL` | Optional server-side Redis connection string. Leave it empty for in-memory caching and rate limits. |
 | `WEB_RISK_API_KEY` | A Google API key with access to Web Risk. |
 | `ADMIN_API_KEY` | A private key of your choice for the moderation API. Leave it empty to keep admin access disabled. |
 | `PORT` | Express port. Defaults to `5001`. |
@@ -104,6 +106,27 @@ Open [localhost:5173](http://localhost:5173). The client calls `http://localhost
 
 > [!TIP]
 > On a phone, `localhost` points to the phone itself. To share a QR code, set `BASE_URL` to a reachable address for the API, restart Express, and create a new link before downloading the PNG.
+
+## Optional Redis
+
+Linkly runs without Redis. PostgreSQL still handles every redirect, expiration, takedown, and click. Redis shares two kinds of temporary data across API instances.
+
+- **Web Risk results** use a hash of the destination URL as the cache key. Results expire after at most five minutes, or earlier if Google specifies a shorter lifetime. A cache miss still requires a successful Web Risk check.
+- **Rate limits** use separate 15-minute counters per client IP and operation. The existing limits are unchanged. Each API instance also tracks requests locally so it can continue enforcing limits during a Redis outage. Instances cannot share new counts while disconnected.
+
+### Docker
+
+Compose starts Redis automatically. Check it with `docker compose exec redis redis-cli ping` and look for `PONG`. The server connects to `redis://redis:6379` on the internal network. Redis has no published host port, and restarting it clears its stored data.
+
+To run without Redis, set `LINKLY_REDIS_URL=` in the repository root `.env` and start only the app and its database with `docker compose up --build -d db server client`. If Redis is already running, stop it with `docker compose stop redis`.
+
+### Manual or hosted deployments
+
+Install the updated dependencies with `npm ci` in `server/` and restart or redeploy the API. Existing deployments can leave `REDIS_URL` unset. No frontend configuration or database migration is required for this change.
+
+To enable sharing, give all API instances in one environment the same private Redis connection string in `REDIS_URL`. Use a dedicated Redis database and your provider's `rediss://` URL for TLS. Keep credentials out of client variables and Git. Use `LINKLY_REDIS_URL` in the root `.env` instead when deploying through Compose.
+
+If Redis becomes unreachable, the API falls back to memory and reconnects automatically. A missing Web Risk key still prevents link creation.
 
 ## Managing links
 
@@ -178,7 +201,15 @@ Accepted reasons are `phishing`, `malware`, `spam`, `scam`, and `other`. Adminis
 | Directory | Stack | Commands |
 | --- | --- | --- |
 | [`client/`](client/) | React 19, Vite 8, Axios, Lucide, QRCode | `npm run dev`, `npm run lint`, `npm run build`, `npm run preview` |
-| [`server/`](server/) | Node.js, Express 5, Zod, Helmet, PostgreSQL | `npm run dev` (watch mode), `npm start`, `npm run migrate` |
+| [`server/`](server/) | Node.js, Express 5, Zod, Helmet, PostgreSQL, optional Redis | `npm run dev` (watch mode), `npm start`, `npm run migrate`, `npm test` |
+
+Run `npm test` from `server/` for the in-memory tests. Set `TEST_REDIS_URL` to a disposable Redis database to include integration tests. The tests simulate Google Web Risk. To run all tests with Docker from the repository root, start Redis and mount the test directory into a temporary server container.
+
+```bash
+docker compose up -d --wait redis
+docker compose run --rm --no-deps -v "$PWD/server/test:/app/test:ro" \
+  -e TEST_REDIS_URL=redis://redis:6379 server npm test
+```
 
 To follow a request through the code, start with the [client API calls](client/src/services/urlService.js), then check the [Express routes](server/src/routes/), [controllers](server/src/controllers/), and [services](server/src/services/).
 

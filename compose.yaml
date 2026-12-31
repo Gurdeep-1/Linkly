@@ -1,4 +1,15 @@
 services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   db:
     image: postgres:17-alpine
     environment:
@@ -20,6 +31,7 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql://linkly@db:5432/linkly_db
+      REDIS_URL: ${LINKLY_REDIS_URL-redis://redis:6379}
       PGPASSWORD: ${LINKLY_DB_PASSWORD:-linkly_local}
       PORT: "5001"
       BASE_URL: http://localhost:${LINKLY_API_PORT:-5002}

@@ -3,6 +3,7 @@ import {
     rateLimit,
     ipKeyGenerator,
 } from "express-rate-limit";
+import { createRateLimitStore } from "./rateLimitStore.js";
 
 // Use Express's resolved client IP.
 // Do not read forwarded headers directly here.
@@ -24,6 +25,7 @@ const commonOptions = {
 // URL creation: 10 requests per 15 minutes.
 export const createUrlLimiter = rateLimit({
     ...commonOptions,
+    store: createRateLimitStore("create"),
     limit: 10,
     message: {
         success: false,
@@ -34,6 +36,7 @@ export const createUrlLimiter = rateLimit({
 // Alias availability: 30 requests per 15 minutes.
 export const aliasCheckLimiter = rateLimit({
     ...commonOptions,
+    store: createRateLimitStore("alias"),
     limit: 30,
     message: {
         success: false,
@@ -44,6 +47,7 @@ export const aliasCheckLimiter = rateLimit({
 // Abuse reports: 5 requests per 15 minutes.
 export const reportLimiter = rateLimit({
     ...commonOptions,
+    store: createRateLimitStore("report"),
     limit: 5,
     message: {
         success: false,
@@ -54,6 +58,7 @@ export const reportLimiter = rateLimit({
 // Guest management: 30 requests per 15 minutes.
 export const managementLimiter = rateLimit({
     ...commonOptions,
+    store: createRateLimitStore("management"),
     limit: 30,
     message: {
         success: false,
@@ -64,6 +69,7 @@ export const managementLimiter = rateLimit({
 // Admin endpoints: 30 requests per 15 minutes.
 export const adminLimiter = rateLimit({
     ...commonOptions,
+    store: createRateLimitStore("admin"),
     limit: 30,
     message: {
         success: false,
